@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ago, format } from '../lib/dates'
 import { supabase } from '../lib/supabase'
 import { useHousehold } from '../lib/household'
+import { clearCache, isNetworkError, readCache, writeCache } from '../lib/cache'
+import SyncStatus from '../components/SyncStatus'
 import { colorFor } from '../lib/colors'
 import ListSheet from '../components/ListSheet'
 
@@ -11,8 +13,8 @@ const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
 export default function Home() {
   const { household, members, userId } = useHousehold()
   const navigate = useNavigate()
-  const [lists, setLists] = useState(null)
-  const [recent, setRecent] = useState([])
+  const [lists, setLists] = useState(() => readCache(`home:${household.id}`)?.lists ?? null)
+  const [recent, setRecent] = useState(() => readCache(`home:${household.id}`)?.recent ?? [])
   const [error, setError] = useState(null)
   const [creating, setCreating] = useState(false)
   const [today] = useState(() => format(new Date()))
@@ -29,11 +31,16 @@ export default function Home() {
         .limit(5),
     ])
     const err = listsRes.error || itemsRes.error || recentRes.error
-    if (err) return setError(err.message)
+    if (err) {
+      if (!isNetworkError(err)) setError(err.message)
+      return
+    }
     const counts = {}
     for (const item of itemsRes.data) counts[item.list_id] = (counts[item.list_id] ?? 0) + 1
-    setLists(listsRes.data.map((l) => ({ ...l, openCount: counts[l.id] ?? 0 })))
+    const nextLists = listsRes.data.map((l) => ({ ...l, openCount: counts[l.id] ?? 0 }))
+    setLists(nextLists)
     setRecent(recentRes.data)
+    writeCache(`home:${household.id}`, { lists: nextLists, recent: recentRes.data })
     setError(null)
   }, [household.id])
 
@@ -62,7 +69,7 @@ export default function Home() {
       .insert({ household_id: household.id, name, color, shared, position, created_by: userId })
       .select()
       .single()
-    if (error) return "Couldn't create the list. Check your connection and try again."
+    if (error) return isNetworkError(error) ? 'New lists need a connection. Try again when you have signal.' : "Couldn't create the list. Try again."
     navigate(`/list/${data.id}`)
   }
 
@@ -81,6 +88,8 @@ export default function Home() {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </button>
       </header>
+
+      <SyncStatus />
 
       {members.length < 2 && (
         <section className="card invite">
@@ -147,7 +156,7 @@ export default function Home() {
 
       <footer className="home-footer">
         <span className="muted">{members.map((m) => m.display_name).filter(Boolean).join(' & ')}</span>
-        <button className="btn-link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+        <button className="btn-link" onClick={() => { clearCache(); supabase.auth.signOut() }}>Sign out</button>
       </footer>
 
       {creating && <ListSheet list={null} canChangeSharing onSave={createList} onClose={() => setCreating(false)} />}

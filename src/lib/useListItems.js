@@ -1,32 +1,52 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
+import { readCache, writeCache } from './cache'
+import { applyPending, enqueue, setRejectedHandler } from './outbox'
 
 function sortItems(items) {
   return [...items].sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
 }
 
-// Items for one list, kept in sync with Supabase Realtime.
-// Every change shows on screen first, then is saved; if the save fails it is rolled back.
+// Items for one list. Changes show on screen at once and go through the outbox,
+// so they survive a dropped connection. The last-known items are cached so the
+// list opens without signal. Supabase Realtime keeps both phones in step.
 export function useListItems(listId, onError) {
-  const [items, setItems] = useState([])
-  const [loaded, setLoaded] = useState(false)
+  const cacheKey = `items:${listId}`
+  const [items, setItemsState] = useState(() => sortItems(applyPending(readCache(cacheKey, []), listId)))
+  const [loaded, setLoaded] = useState(() => readCache(cacheKey) !== null)
   const itemsRef = useRef(items)
   useLayoutEffect(() => {
     itemsRef.current = items
   }, [items])
 
+  const setItems = useCallback(
+    (update) =>
+      setItemsState((cur) => {
+        const next = sortItems(typeof update === 'function' ? update(cur) : update)
+        writeCache(cacheKey, next)
+        return next
+      }),
+    [cacheKey],
+  )
+
   const fetchItems = useCallback(async () => {
     const { data, error } = await supabase.from('list_items').select('*').eq('list_id', listId)
-    if (error) return onError?.(error.message)
-    setItems(sortItems(data))
+    if (error) return // keep showing what we have; the outbox and next refresh catch up
+    setItems(applyPending(data, listId))
     setLoaded(true)
-  }, [listId, onError])
+  }, [listId, setItems])
+
+  useEffect(() => {
+    setRejectedHandler(() => {
+      onError?.("A change couldn't be saved, so the list was refreshed.")
+      fetchItems()
+    })
+  }, [onError, fetchItems])
 
   useEffect(() => {
     fetchItems()
 
-    const upsert = (row) =>
-      setItems((cur) => sortItems([...cur.filter((i) => i.id !== row.id), row]))
+    const upsert = (row) => setItems((cur) => [...cur.filter((i) => i.id !== row.id), row])
     const channel = supabase
       .channel(`list-items-${listId}`)
       .on(
@@ -56,20 +76,7 @@ export function useListItems(listId, onError) {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('online', refresh)
     }
-  }, [listId, fetchItems])
-
-  const run = useCallback(
-    async (optimistic, save) => {
-      const before = itemsRef.current
-      setItems((cur) => sortItems(optimistic(cur)))
-      const { error } = await save()
-      if (error) {
-        setItems(before)
-        onError?.("Couldn't save that change. Check your connection and try again.")
-      }
-    },
-    [onError],
-  )
+  }, [listId, fetchItems, setItems])
 
   const addItem = useCallback(
     (text, userId) => {
@@ -86,35 +93,28 @@ export function useListItems(listId, onError) {
         created_at: now,
         updated_at: now,
       }
-      return run(
-        (cur) => [...cur, row],
-        () => supabase.from('list_items').insert({ id: row.id, list_id: listId, text, position: row.position }),
-      )
+      itemsRef.current = [...itemsRef.current, row] // so a quick second add gets the next position
+      setItems((cur) => [...cur, row])
+      enqueue({ kind: 'insert', listId, row })
     },
-    [listId, run],
+    [listId, setItems],
   )
 
   const updateItem = useCallback(
-    (id, changes) =>
-      run(
-        (cur) =>
-          cur.map((i) =>
-            i.id === id
-              ? { ...i, ...changes, ...('done' in changes ? { done_at: changes.done ? new Date().toISOString() : null } : {}) }
-              : i,
-          ),
-        () => supabase.from('list_items').update(changes).eq('id', id),
-      ),
-    [run],
+    (id, changes) => {
+      const extra = 'done' in changes ? { done_at: changes.done ? new Date().toISOString() : null } : {}
+      setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...changes, ...extra } : i)))
+      enqueue({ kind: 'update', listId, id, changes })
+    },
+    [listId, setItems],
   )
 
   const deleteItems = useCallback(
-    (ids) =>
-      run(
-        (cur) => cur.filter((i) => !ids.includes(i.id)),
-        () => supabase.from('list_items').delete().in('id', ids),
-      ),
-    [run],
+    (ids) => {
+      setItems((cur) => cur.filter((i) => !ids.includes(i.id)))
+      enqueue({ kind: 'delete', listId, ids })
+    },
+    [listId, setItems],
   )
 
   return { items, loaded, addItem, updateItem, deleteItems }

@@ -1,1 +1,8 @@
-{ "rewrites": [{ "source": "/((?!assets/|icon.svg|manifest.json).*)", "destination": "/index.html" }] }
+{
+  "rewrites": [
+    { "source": "/((?!assets/|sw\\.js|manifest\\.json|icon|apple-touch-icon).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
+}

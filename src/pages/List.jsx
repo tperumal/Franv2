@@ -5,6 +5,8 @@ import { useHousehold } from '../lib/household'
 import { useListItems } from '../lib/useListItems'
 import { colorFor } from '../lib/colors'
 import ListSheet from '../components/ListSheet'
+import SyncStatus from '../components/SyncStatus'
+import { isNetworkError, readCache, writeCache } from '../lib/cache'
 
 const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
 
@@ -95,7 +97,7 @@ function ItemRow({ item, member, memberIndex, onToggle, onSave, onDelete }) {
 export default function List() {
   const { id } = useParams()
   const { members, userId } = useHousehold()
-  const [list, setList] = useState(null)
+  const [list, setList] = useState(() => readCache(`list:${id}`))
   const [listError, setListError] = useState(null)
   const [toast, setToast] = useState(null)
   const [newText, setNewText] = useState('')
@@ -118,9 +120,13 @@ export default function List() {
       .maybeSingle()
       .then(({ data, error }) => {
         if (cancelled) return
-        if (error) setListError(error.message)
-        else if (!data) setListError('This list no longer exists.')
-        else setList(data)
+        if (error) {
+          if (!isNetworkError(error)) setListError(error.message)
+        } else if (!data) setListError('This list no longer exists.')
+        else {
+          setList(data)
+          writeCache(`list:${id}`, data)
+        }
       })
     return () => {
       cancelled = true
@@ -137,14 +143,15 @@ export default function List() {
 
   async function saveList(changes) {
     const { data, error } = await supabase.from('lists').update(changes).eq('id', id).select().single()
-    if (error) return "Couldn't save the list. Check your connection and try again."
+    if (error) return isNetworkError(error) ? 'Editing a list needs a connection. Try again when you have signal.' : "Couldn't save the list. Try again."
     setList(data)
+    writeCache(`list:${id}`, data)
     setEditingList(false)
   }
 
   async function deleteList() {
     const { error } = await supabase.from('lists').delete().eq('id', id)
-    if (error) return "Couldn't delete the list. Check your connection and try again."
+    if (error) return isNetworkError(error) ? 'Deleting a list needs a connection. Try again when you have signal.' : "Couldn't delete the list. Try again."
     navigate('/', { replace: true })
   }
 
@@ -180,6 +187,8 @@ export default function List() {
           </p>
         )}
       </header>
+
+      <div className="pad"><SyncStatus /></div>
 
       {listError && <p className="error pad" role="alert">{listError}</p>}
 
