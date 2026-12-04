@@ -1,13 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { useSession } from './session'
+import { isNetworkError, readCache, writeCache } from './cache'
 
 const HouseholdContext = createContext(null)
 
 export function HouseholdProvider({ children }) {
   const { session } = useSession()
   const userId = session?.user.id
-  const [state, setState] = useState({ household: null, members: [], loading: true, error: null })
+  const [state, setState] = useState(() => {
+    const cached = userId ? readCache(`household:${userId}`) : null
+    return cached
+      ? { household: cached.household, members: cached.members, loading: false, error: null }
+      : { household: null, members: [], loading: true, error: null }
+  })
 
   const load = useCallback(async () => {
     if (!userId) return
@@ -16,7 +22,11 @@ export function HouseholdProvider({ children }) {
       .select('household:households(*)')
       .eq('user_id', userId)
       .maybeSingle()
-    if (error) return setState((s) => ({ ...s, loading: false, error: error.message }))
+    if (error) {
+      // Offline with a cached household: carry on with what we know.
+      if (isNetworkError(error) && readCache(`household:${userId}`)) return
+      return setState((s) => ({ ...s, loading: false, error: error.message }))
+    }
     const household = mine?.household ?? null
     let members = []
     if (household) {
@@ -26,6 +36,7 @@ export function HouseholdProvider({ children }) {
         .eq('household_id', household.id)
       members = (data ?? []).map((m) => m.profile).filter(Boolean)
     }
+    writeCache(`household:${userId}`, { household, members })
     setState({ household, members, loading: false, error: null })
   }, [userId])
 

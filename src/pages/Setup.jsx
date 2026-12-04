@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useHousehold } from '../lib/household'
+import { clearCache } from '../lib/cache'
 
 export default function Setup() {
   const { reload } = useHousehold()
@@ -51,7 +52,7 @@ export default function Setup() {
         <button className="btn-secondary" disabled={busy}>Join</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn-link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      <button className="btn-link" onClick={() => { clearCache(); supabase.auth.signOut() }}>Sign out</button>
     </main>
   )
 }

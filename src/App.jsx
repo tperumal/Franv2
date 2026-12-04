@@ -14,7 +14,12 @@ function Loading() {
 function Signedin() {
   const { household, loading, error } = useHousehold()
   if (loading) return <Loading />
-  if (error) return <div className="center-screen">Couldn't load your household: {error}</div>
+  if (error)
+    return (
+      <div className="center-screen">
+        {navigator.onLine ? `Couldn't load your household: ${error}` : 'No signal. Open FRAN again once you have a connection.'}
+      </div>
+    )
   if (!household) return <Setup />
   return (
     <Routes>
