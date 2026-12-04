@@ -1,26 +1,39 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { format } from '../lib/dates'
+import { Link, useNavigate } from 'react-router-dom'
+import { ago, format } from '../lib/dates'
 import { supabase } from '../lib/supabase'
 import { useHousehold } from '../lib/household'
 import { colorFor } from '../lib/colors'
+import ListSheet from '../components/ListSheet'
+
+const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
 
 export default function Home() {
-  const { household, members } = useHousehold()
+  const { household, members, userId } = useHousehold()
+  const navigate = useNavigate()
   const [lists, setLists] = useState(null)
+  const [recent, setRecent] = useState([])
   const [error, setError] = useState(null)
+  const [creating, setCreating] = useState(false)
   const [today] = useState(() => format(new Date()))
 
   const load = useCallback(async () => {
-    const [listsRes, itemsRes] = await Promise.all([
+    const [listsRes, itemsRes, recentRes] = await Promise.all([
       supabase.from('lists').select('*').eq('household_id', household.id).order('position'),
       supabase.from('list_items').select('list_id').eq('done', false),
+      supabase
+        .from('list_items')
+        .select('id, text, list_id, added_by, created_at')
+        .eq('done', false)
+        .order('created_at', { ascending: false })
+        .limit(5),
     ])
-    const err = listsRes.error || itemsRes.error
+    const err = listsRes.error || itemsRes.error || recentRes.error
     if (err) return setError(err.message)
     const counts = {}
     for (const item of itemsRes.data) counts[item.list_id] = (counts[item.list_id] ?? 0) + 1
     setLists(listsRes.data.map((l) => ({ ...l, openCount: counts[l.id] ?? 0 })))
+    setRecent(recentRes.data)
     setError(null)
   }, [household.id])
 
@@ -42,11 +55,31 @@ export default function Home() {
     }
   }, [household.id, load])
 
+  async function createList({ name, color, shared }) {
+    const position = (lists ?? []).reduce((m, l) => Math.max(m, l.position), 0) + 1
+    const { data, error } = await supabase
+      .from('lists')
+      .insert({ household_id: household.id, name, color, shared, position, created_by: userId })
+      .select()
+      .single()
+    if (error) return "Couldn't create the list. Check your connection and try again."
+    navigate(`/list/${data.id}`)
+  }
+
+  const listById = Object.fromEntries((lists ?? []).map((l) => [l.id, l]))
+  const memberIndex = Object.fromEntries(members.map((m, i) => [m.id, i]))
+  const memberById = Object.fromEntries(members.map((m) => [m.id, m]))
+
   return (
     <main className="home">
       <header className="home-header">
-        <p className="eyebrow">{today}</p>
-        <h1>Our lists</h1>
+        <div>
+          <p className="eyebrow">{today}</p>
+          <h1>Our lists</h1>
+        </div>
+        <button className="round-btn" aria-label="New list" onClick={() => setCreating(true)}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
       </header>
 
       {members.length < 2 && (
@@ -61,7 +94,11 @@ export default function Home() {
       {error && <p className="error" role="alert">{error}</p>}
       {!lists && !error && <p className="muted">Loading…</p>}
 
-      {lists && (
+      {lists && lists.length === 0 && (
+        <p className="muted">No lists yet. Tap + to make your first one.</p>
+      )}
+
+      {lists && lists.length > 0 && (
         <div className="tiles">
           {lists.map((list) => {
             const c = colorFor(list.color)
@@ -78,10 +115,42 @@ export default function Home() {
         </div>
       )}
 
+      {recent.length > 0 && (
+        <section className="card feed">
+          <h2 className="feed-title">Just added</h2>
+          <ul>
+            {recent.map((item) => {
+              const who = memberById[item.added_by]
+              const list = listById[item.list_id]
+              return (
+                <li key={item.id}>
+                  <Link to={`/list/${item.list_id}`} className="feed-row">
+                    <span
+                      className="initial"
+                      style={{ background: INITIAL_COLORS[(memberIndex[item.added_by] ?? 0) % INITIAL_COLORS.length] }}
+                      title={who?.display_name}
+                    >
+                      {(who?.display_name || '?').charAt(0).toUpperCase()}
+                    </span>
+                    <span className="feed-text">
+                      {item.text}
+                      {list && <span className="muted"> · {list.name}</span>}
+                    </span>
+                    <span className="feed-when">{ago(item.created_at)}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       <footer className="home-footer">
         <span className="muted">{members.map((m) => m.display_name).filter(Boolean).join(' & ')}</span>
         <button className="btn-link" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </footer>
+
+      {creating && <ListSheet list={null} canChangeSharing onSave={createList} onClose={() => setCreating(false)} />}
     </main>
   )
 }

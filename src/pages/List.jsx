@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useHousehold } from '../lib/household'
 import { useListItems } from '../lib/useListItems'
 import { colorFor } from '../lib/colors'
+import ListSheet from '../components/ListSheet'
 
 const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
 
@@ -98,6 +99,8 @@ export default function List() {
   const [listError, setListError] = useState(null)
   const [toast, setToast] = useState(null)
   const [newText, setNewText] = useState('')
+  const [editingList, setEditingList] = useState(false)
+  const navigate = useNavigate()
 
   const showError = useCallback((message) => {
     setToast(message)
@@ -132,6 +135,19 @@ export default function List() {
     setNewText('')
   }
 
+  async function saveList(changes) {
+    const { data, error } = await supabase.from('lists').update(changes).eq('id', id).select().single()
+    if (error) return "Couldn't save the list. Check your connection and try again."
+    setList(data)
+    setEditingList(false)
+  }
+
+  async function deleteList() {
+    const { error } = await supabase.from('lists').delete().eq('id', id)
+    if (error) return "Couldn't delete the list. Check your connection and try again."
+    navigate('/', { replace: true })
+  }
+
   const memberIndex = Object.fromEntries(members.map((m, i) => [m.id, i]))
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]))
   const open = items.filter((i) => !i.done)
@@ -147,9 +163,16 @@ export default function List() {
   return (
     <main className="list">
       <header className="list-header" style={{ background: c.bg, color: c.fg }}>
-        <Link to="/" className="back" aria-label="Back to all lists" style={{ color: c.fg }}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-        </Link>
+        <div className="list-header-row">
+          <Link to="/" className="back" aria-label="Back to all lists" style={{ color: c.fg }}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+          </Link>
+          {list && (
+            <button className="icon-btn" aria-label="Edit list" style={{ color: c.fg }} onClick={() => setEditingList(true)}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+            </button>
+          )}
+        </div>
         <h1>{list?.name ?? ' '}</h1>
         {list && (
           <p className="list-sub">
@@ -206,6 +229,17 @@ export default function List() {
       </form>
 
       {toast && <div className="toast" role="alert">{toast}</div>}
+
+      {editingList && list && (
+        <ListSheet
+          list={list}
+          canChangeSharing={list.created_by === userId}
+          itemCount={items.length}
+          onSave={saveList}
+          onDelete={deleteList}
+          onClose={() => setEditingList(false)}
+        />
+      )}
     </main>
   )
 }
