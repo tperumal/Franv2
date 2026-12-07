@@ -35,25 +35,36 @@ export default function SignIn() {
     <main className="auth">
       <h1 className="brand">FRAN</h1>
       <p className="muted">Shared lists for the two of you.</p>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" id={signingUp ? 'signup-form' : 'signin-form'}>
         {signingUp && (
           <label className="field">
             <span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" />
+            <input name="name" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" />
           </label>
         )}
         <label className="field">
           <span>Email</span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+          <input
+            type="email"
+            name="email"
+            id="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            // "username" is what iOS Keychain and password managers look for to pair with the password.
+            autoComplete="username"
+          />
         </label>
         <label className="field">
           <span>Password</span>
           <input
             type="password"
+            name="password"
+            id={signingUp ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={6}
+            minLength={signingUp ? 6 : undefined}
             autoComplete={signingUp ? 'new-password' : 'current-password'}
           />
         </label>
