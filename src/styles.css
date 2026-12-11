@@ -77,6 +77,18 @@ a { color: inherit; }
 .tile-foot { display: flex; align-items: baseline; justify-content: space-between; }
 .tile-count { font-size: 32px; font-weight: 800; line-height: 1; }
 .tile-note { font-size: 13px; font-weight: 700; }
+.home-header .header-actions { gap: 8px; }
+.round-btn.light { background: var(--line); color: var(--ink); }
+
+/* Rows layout: small, full-width */
+.tiles.rows { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tiles.rows .tile {
+  height: auto; min-height: 56px; padding: 12px 16px;
+  flex-direction: row; align-items: center; gap: 12px;
+}
+.tiles.rows .tile-name { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tiles.rows .tile-foot { flex-direction: row-reverse; align-items: baseline; gap: 10px; }
+.tiles.rows .tile-count { font-size: 20px; }
 .home-footer { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
 
 /* List */
