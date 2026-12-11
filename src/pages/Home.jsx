@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ago, format } from '../lib/dates'
 import { supabase } from '../lib/supabase'
@@ -7,6 +7,7 @@ import { clearCache, isNetworkError, readCache, writeCache } from '../lib/cache'
 import SyncStatus from '../components/SyncStatus'
 import { colorFor } from '../lib/colors'
 import ListSheet from '../components/ListSheet'
+import useReorder from '../lib/useReorder'
 
 const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
 const LAYOUT_KEY = 'fran:home-layout'
@@ -39,6 +40,8 @@ export default function Home() {
     }
   }
 
+  const busy = useRef(() => false) // true while dragging or saving a new order
+
   const load = useCallback(async () => {
     const [listsRes, itemsRes, recentRes] = await Promise.all([
       supabase.from('lists').select('*').eq('household_id', household.id).order('position'),
@@ -58,6 +61,7 @@ export default function Home() {
     const counts = {}
     for (const item of itemsRes.data) counts[item.list_id] = (counts[item.list_id] ?? 0) + 1
     const nextLists = listsRes.data.map((l) => ({ ...l, openCount: counts[l.id] ?? 0 }))
+    if (busy.current()) return
     setLists(nextLists)
     setRecent(recentRes.data)
     writeCache(`home:${household.id}`, { lists: nextLists, recent: recentRes.data })
@@ -81,6 +85,35 @@ export default function Home() {
       window.removeEventListener('online', refresh)
     }
   }, [household.id, load])
+
+  const saving = useRef(false)
+  const reorder = useReorder(lists ?? [], {
+    onMove: setLists,
+    onDrop: async (next, before) => {
+      // Reuse the positions the lists already had, so lists the other person
+      // keeps private stay where they were.
+      const slots = before.map((l) => l.position).sort((a, b) => a - b)
+      const distinct = new Set(slots).size === slots.length
+      const placed = next.map((l, i) => ({ ...l, position: distinct ? slots[i] : i + 1 }))
+      setLists(placed)
+      const changed = placed.filter((l) => l.position !== before.find((b) => b.id === l.id)?.position)
+      saving.current = true
+      const results = await Promise.all(
+        changed.map((l) => supabase.from('lists').update({ position: l.position }).eq('id', l.id)),
+      )
+      saving.current = false
+      if (results.some((r) => r.error)) {
+        setLists(before)
+        setError("Couldn't save the new order. Try again when you have signal.")
+        return
+      }
+      writeCache(`home:${household.id}`, { lists: placed, recent })
+      load()
+    },
+  })
+  useEffect(() => {
+    busy.current = () => saving.current || reorder.isDragging()
+  })
 
   async function createList({ name, color, shared }) {
     const position = (lists ?? []).reduce((m, l) => Math.max(m, l.position), 0) + 1
@@ -145,7 +178,13 @@ export default function Home() {
           {lists.map((list) => {
             const c = colorFor(list.color)
             return (
-              <Link key={list.id} to={`/list/${list.id}`} className="tile" style={{ background: c.bg, color: c.fg }}>
+              <Link
+                key={list.id}
+                to={`/list/${list.id}`}
+                className={reorder.draggingId === list.id ? 'tile dragging' : 'tile'}
+                style={{ background: c.bg, color: c.fg }}
+                {...reorder.itemProps(list.id)}
+              >
                 <span className="tile-name">{list.name}</span>
                 <span className="tile-foot">
                   <span className="tile-count">{list.openCount}</span>
