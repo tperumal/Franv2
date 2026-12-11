@@ -43,6 +43,7 @@ export function applyPending(rows, listId) {
     if (op.kind === 'insert' && !out.some((r) => r.id === op.row.id)) out.push(op.row)
     if (op.kind === 'update') out = out.map((r) => (r.id === op.id ? { ...r, ...op.changes } : r))
     if (op.kind === 'delete') out = out.filter((r) => !op.ids.includes(r.id))
+    if (op.kind === 'restore') out.push(...op.rows.filter((row) => !out.some((r) => r.id === row.id)))
   }
   return out
 }
@@ -58,6 +59,16 @@ async function send(op) {
   }
   if (op.kind === 'update') return table.update(op.changes).eq('id', op.id)
   if (op.kind === 'delete') return table.delete().in('id', op.ids)
+  if (op.kind === 'restore') {
+    // Put deleted items back exactly as they were, with the same ids.
+    const rows = op.rows.map(({ id, list_id, text, done, done_at, position, added_by, created_at }) => ({
+      id, list_id, text, done, done_at, position, added_by, created_at,
+    }))
+    const res = await table.insert(rows)
+    // Already saved by an earlier try that lost its reply.
+    if (res.error?.code === '23505') return { error: null }
+    return res
+  }
   return { error: null }
 }
 

@@ -100,6 +100,8 @@ export default function List() {
   const [list, setList] = useState(() => readCache(`list:${id}`))
   const [listError, setListError] = useState(null)
   const [toast, setToast] = useState(null)
+  const [undo, setUndo] = useState(null) // { rows, label } for the last delete
+  const undoTimer = useRef(null)
   const [newText, setNewText] = useState('')
   const [editingList, setEditingList] = useState(false)
   const navigate = useNavigate()
@@ -109,7 +111,23 @@ export default function List() {
     setTimeout(() => setToast(null), 4000)
   }, [])
 
-  const { items, loaded, addItem, updateItem, deleteItems } = useListItems(id, showError)
+  const { items, loaded, addItem, updateItem, deleteItems, restoreItems } = useListItems(id, showError)
+
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
+
+  function removeWithUndo(ids, label) {
+    const rows = deleteItems(ids)
+    if (!rows.length) return
+    clearTimeout(undoTimer.current)
+    setUndo({ rows, label: label(rows) })
+    undoTimer.current = setTimeout(() => setUndo(null), 6000)
+  }
+
+  function undoDelete() {
+    clearTimeout(undoTimer.current)
+    if (undo) restoreItems(undo.rows)
+    setUndo(null)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -164,7 +182,7 @@ export default function List() {
   const rowProps = {
     onToggle: (itemId, value) => updateItem(itemId, { done: value }),
     onSave: (itemId, text) => updateItem(itemId, { text }),
-    onDelete: (itemId) => deleteItems([itemId]),
+    onDelete: (itemId) => removeWithUndo([itemId], (rows) => `Deleted "${rows[0].text}"`),
   }
 
   return (
@@ -210,7 +228,12 @@ export default function List() {
         <>
           <div className="section-row pad">
             <h2 className="section-label">Got it · {done.length}</h2>
-            <button className="btn-link small" onClick={() => deleteItems(done.map((i) => i.id))}>
+            <button className="btn-link small" onClick={() =>
+                removeWithUndo(
+                  done.map((i) => i.id),
+                  (rows) => `Cleared ${rows.length} item${rows.length === 1 ? '' : 's'}`,
+                )
+              }>
               Clear
             </button>
           </div>
@@ -237,7 +260,16 @@ export default function List() {
         </button>
       </form>
 
-      {toast && <div className="toast" role="alert">{toast}</div>}
+      {toast ? (
+        <div className="toast" role="alert">{toast}</div>
+      ) : (
+        undo && (
+          <div className="toast undo-toast" role="status">
+            <span className="undo-label">{undo.label}</span>
+            <button className="undo-btn" onClick={undoDelete}>Undo</button>
+          </div>
+        )
+      )}
 
       {editingList && list && (
         <ListSheet
