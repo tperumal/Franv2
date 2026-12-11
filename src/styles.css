@@ -161,6 +161,11 @@ a { color: inherit; }
   flex: none; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #fff;
   font: inherit; font-weight: 800; padding: 10px 16px; cursor: pointer;
 }
+.header-actions { display: flex; gap: 4px; }
+.field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field-row input { min-width: 0; width: 100%; }
+.segmented.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.small-print { font-size: 14px; text-align: center; margin: 0; }
 
 .round-btn {
   width: 48px; height: 48px; border-radius: 24px; border: 0; background: var(--ink); color: #fff;
