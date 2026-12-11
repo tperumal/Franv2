@@ -9,6 +9,15 @@ import { colorFor } from '../lib/colors'
 import ListSheet from '../components/ListSheet'
 
 const INITIAL_COLORS = ['#d6dcff', '#ffd8c2', '#c9e7d4', '#f4cfe6']
+const LAYOUT_KEY = 'fran:home-layout'
+
+function readLayout() {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'rows' ? 'rows' : 'tiles'
+  } catch {
+    return 'tiles'
+  }
+}
 
 export default function Home() {
   const { household, members, userId } = useHousehold()
@@ -18,6 +27,17 @@ export default function Home() {
   const [error, setError] = useState(null)
   const [creating, setCreating] = useState(false)
   const [today] = useState(() => format(new Date()))
+  const [layout, setLayout] = useState(readLayout)
+
+  function toggleLayout() {
+    const next = layout === 'tiles' ? 'rows' : 'tiles'
+    setLayout(next)
+    try {
+      localStorage.setItem(LAYOUT_KEY, next)
+    } catch {
+      // Private mode: the choice just won't stick.
+    }
+  }
 
   const load = useCallback(async () => {
     const [listsRes, itemsRes, recentRes] = await Promise.all([
@@ -82,11 +102,24 @@ export default function Home() {
       <header className="home-header">
         <div>
           <p className="eyebrow">{today}</p>
-          <h1>Our lists</h1>
+          <h1>Our Lists</h1>
         </div>
-        <button className="round-btn" aria-label="New list" onClick={() => setCreating(true)}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
+        <div className="header-actions">
+          <button
+            className="round-btn light"
+            aria-label={layout === 'tiles' ? 'Show lists as rows' : 'Show lists as tiles'}
+            onClick={toggleLayout}
+          >
+            {layout === 'tiles' ? (
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+            ) : (
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>
+            )}
+          </button>
+          <button className="round-btn" aria-label="New list" onClick={() => setCreating(true)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </div>
       </header>
 
       <SyncStatus />
@@ -108,7 +141,7 @@ export default function Home() {
       )}
 
       {lists && lists.length > 0 && (
-        <div className="tiles">
+        <div className={layout === 'rows' ? 'tiles rows' : 'tiles'}>
           {lists.map((list) => {
             const c = colorFor(list.color)
             return (
