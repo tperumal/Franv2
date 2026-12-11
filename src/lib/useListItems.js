@@ -109,13 +109,25 @@ export function useListItems(listId, onError) {
     [listId, setItems],
   )
 
+  // Returns the removed rows, so the caller can offer Undo.
   const deleteItems = useCallback(
     (ids) => {
+      const removed = itemsRef.current.filter((i) => ids.includes(i.id))
       setItems((cur) => cur.filter((i) => !ids.includes(i.id)))
       enqueue({ kind: 'delete', listId, ids })
+      return removed
     },
     [listId, setItems],
   )
 
-  return { items, loaded, addItem, updateItem, deleteItems }
+  const restoreItems = useCallback(
+    (rows) => {
+      if (!rows.length) return
+      setItems((cur) => [...cur.filter((i) => !rows.some((r) => r.id === i.id)), ...rows])
+      enqueue({ kind: 'restore', listId, rows })
+    },
+    [listId, setItems],
+  )
+
+  return { items, loaded, addItem, updateItem, deleteItems, restoreItems }
 }
