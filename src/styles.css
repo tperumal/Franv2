@@ -73,6 +73,12 @@ a { color: inherit; }
   transition: transform 120ms ease;
 }
 .tile:active { transform: scale(0.97); }
+.tile { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.tile.dragging, .tile.dragging:active {
+  transform: scale(1.04); box-shadow: 0 10px 24px rgba(31, 29, 43, 0.18); position: relative; z-index: 2;
+}
+body.reordering { overscroll-behavior: none; }
+body.reordering .tile:not(.dragging) { transition: transform 120ms ease, opacity 120ms ease; opacity: 0.85; }
 .tile-name { font-size: 19px; font-weight: 800; overflow-wrap: anywhere; }
 .tile-foot { display: flex; align-items: baseline; justify-content: space-between; }
 .tile-count { font-size: 32px; font-weight: 800; line-height: 1; }
