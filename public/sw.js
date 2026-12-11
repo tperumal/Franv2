@@ -1,6 +1,6 @@
 // FRAN service worker: keeps the app itself on the phone so it opens without signal.
 // List data is cached by the app; Supabase requests are never intercepted here.
-const CACHE = 'fran-shell-v1'
+const CACHE = 'fran-shell-v2'
 const SHELL = ['/', '/manifest.json', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png']
 
 // Cache the app's files up front, including the hashed scripts and styles the
@@ -65,6 +65,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
 
   if (url.origin === self.location.origin) {
+    // Calendar files and other server routes always come from the network.
+    if (url.pathname.startsWith('/api/')) return
     if (request.mode === 'navigate') return event.respondWith(networkFirst(request, '/'))
     if (url.pathname.startsWith('/assets/')) return event.respondWith(cacheFirst(request))
     if (SHELL.includes(url.pathname)) return event.respondWith(staleWhileRevalidate(request))

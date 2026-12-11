@@ -5,6 +5,7 @@ import { useHousehold } from '../lib/household'
 import { useListItems } from '../lib/useListItems'
 import { colorFor } from '../lib/colors'
 import ListSheet from '../components/ListSheet'
+import ScheduleSheet from '../components/ScheduleSheet'
 import SyncStatus from '../components/SyncStatus'
 import { isNetworkError, readCache, writeCache } from '../lib/cache'
 
@@ -23,7 +24,7 @@ function Initial({ member, index }) {
   )
 }
 
-function ItemRow({ item, member, memberIndex, onToggle, onSave, onDelete }) {
+function ItemRow({ item, member, memberIndex, onToggle, onSave, onDelete, onSchedule }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(item.text)
   const inputRef = useRef(null)
@@ -72,6 +73,18 @@ function ItemRow({ item, member, memberIndex, onToggle, onSave, onDelete }) {
             aria-label="Edit item"
           />
           <button
+            className="icon-btn"
+            aria-label={`Add ${item.text} to calendar`}
+            // Like delete below: runs before the input's blur.
+            onPointerDown={(e) => {
+              e.preventDefault()
+              setEditing(false)
+              onSchedule(item)
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
+          </button>
+          <button
             className="icon-btn danger"
             aria-label={`Delete ${item.text}`}
             // Runs before the input's blur, so the delete wins over a save.
@@ -104,6 +117,7 @@ export default function List() {
   const undoTimer = useRef(null)
   const [newText, setNewText] = useState('')
   const [editingList, setEditingList] = useState(false)
+  const [schedule, setSchedule] = useState(null) // { title, notes } for the calendar sheet
   const navigate = useNavigate()
 
   const showError = useCallback((message) => {
@@ -182,6 +196,7 @@ export default function List() {
   const rowProps = {
     onToggle: (itemId, value) => updateItem(itemId, { done: value }),
     onSave: (itemId, text) => updateItem(itemId, { text }),
+    onSchedule: (item) => setSchedule({ title: item.text, notes: list ? `From ${list.name} in FRAN` : '' }),
     onDelete: (itemId) => removeWithUndo([itemId], (rows) => `Deleted "${rows[0].text}"`),
   }
 
@@ -193,9 +208,24 @@ export default function List() {
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
           </Link>
           {list && (
+            <div className="header-actions">
+            <button
+              className="icon-btn"
+              aria-label="Add to calendar"
+              style={{ color: c.fg }}
+              onClick={() =>
+                setSchedule({
+                  title: list.name,
+                  notes: open.length ? open.map((i) => `• ${i.text}`).join('\n') : '',
+                })
+              }
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
+            </button>
             <button className="icon-btn" aria-label="Edit list" style={{ color: c.fg }} onClick={() => setEditingList(true)}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
             </button>
+            </div>
           )}
         </div>
         <h1>{list?.name ?? ' '}</h1>
@@ -269,6 +299,15 @@ export default function List() {
             <button className="undo-btn" onClick={undoDelete}>Undo</button>
           </div>
         )
+      )}
+
+      {schedule && (
+        <ScheduleSheet
+          title={schedule.title}
+          notes={schedule.notes}
+          url={`${window.location.origin}/list/${id}`}
+          onClose={() => setSchedule(null)}
+        />
       )}
 
       {editingList && list && (
